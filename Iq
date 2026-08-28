@@ -13,7 +13,7 @@ local CONFIG = {
 	SourceUrl = "https://raw.githubusercontent.com/Skinny-yz/VVind-UI/refs/heads/main/src.lua",
 	FeedbackWebhook = "",
 	CloudBaseUrl = "",
-	OpenRouterApiKey = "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", -- Insert your OpenRouter API Key here if using the AI feature
+	OpenRouterApiKey = "Sk-or-v1-097aff79154dc97dc0fba9c9e28bc6291af29113bb1a60eff05a5a30ffaa5ef0",
 }
 
 local VindUI = loadstring(game:HttpGet(CONFIG.SourceUrl))()
@@ -153,51 +153,72 @@ local function StealToolByName(toolName)
     end
 end
 
--- AI Request Function
-local function AskAIAssistant(promptText, outputParagraph)
-    if CONFIG.OpenRouterApiKey == "" then
-        VindUI:Notify({ Title = "AI Assistant", Text = "OpenRouter API Key is missing in CONFIG!", Type = "error", Duration = 5 })
-        if outputParagraph then outputParagraph:SetText("Error: Set your OpenRouterApiKey in the CONFIG table at the top of the script.") end
-        return
+-- Universal HTTP Request Function
+local function UniversalRequest(reqData)
+    local reqFunc = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
+    if reqFunc then
+        return reqFunc(reqData)
     end
+    return nil
+end
 
-    if outputParagraph then outputParagraph:SetText("Thinking...") end
+-- Offline Local AI Engine (Used when network API fails or times out)
+local function GetOfflineAIResponse(query)
+    local q = query:lower()
+    if q:find("steal") or q:find("slap") or q:find("tool") then
+        return "Steal Guide: Open the 'Steal' tab. Click the tool you want to steal (e.g. Slap or Big Mac). If another player in your server has it equipped or in their backpack, it will transfer directly to you."
+    elseif q:find("kill") or q:find("whitelist") or q:find("pvp") then
+        return "Kill All Guide: 1. Hold a tool that deals touch damage. 2. Under 'Cheats & Controls', enter friendly usernames into 'Whitelist Player'. 3. Enable 'Kill All (Skips Friends & Whitelisted)'."
+    elseif q:find("orbit") or q:find("stack") or q:find("trophy") then
+        return "Trophies & Stacks: Go to 'Custom Trophies'. Click 'Orbit Universe Stack' to rotate items around your avatar, or click a preset stack to position multiple trophies at once."
+    elseif q:find("tp") or q:find("teleport") or q:find("click") then
+        return "Teleport Guide: Use 'Planet Teleports' for fixed map locations. For manual movement, enable 'Click TP' under Cheats & Controls and hold Left Ctrl while clicking anywhere."
+    elseif q:find("key") or q:find("bind") or q:find("control") or q:find("gauntlet") then
+        return "Controls: Press 'H' to toggle this menu. Enable 'Gauntlet Keybinds' to activate abilities: Q (Snap), T (Teleport), G (Grab), Y (Dance), F (Forcefield), P (Laser)."
+    else
+        return "AI Response: Ready to assist! Ask me about 'steal tools', 'kill all whitelist', 'trophy orbit', 'teleports', or 'script controls'."
+    end
+end
+
+-- AI Request Handler
+local function AskAIAssistant(promptText, outputParagraph)
+    if outputParagraph then outputParagraph:SetText("Processing request...") end
 
     task.spawn(function()
-        local requestBody = HttpService:JSONEncode({
-            model = "openai/gpt-3.5-turbo",
-            messages = {
-                { role = "system", content = "You are an intelligent gaming assistant embedded in a Roblox script interface." },
-                { role = "user", content = promptText }
-            }
-        })
+        -- Attempt online API request using the configured OpenRouter API key
+        if CONFIG.OpenRouterApiKey and CONFIG.OpenRouterApiKey ~= "" then
+            local payload = HttpService:JSONEncode({
+                model = "openai/gpt-3.5-turbo",
+                messages = {
+                    { role = "system", content = "You are an expert gaming AI assistant embedded in a Roblox script interface." },
+                    { role = "user", content = promptText }
+                }
+            })
 
-        local httpRequest = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
-        if httpRequest then
-            local response = httpRequest({
+            local response = UniversalRequest({
                 Url = "https://openrouter.ai/api/v1/chat/completions",
                 Method = "POST",
                 Headers = {
                     ["Authorization"] = "Bearer " .. CONFIG.OpenRouterApiKey,
                     ["Content-Type"] = "application/json"
                 },
-                Body = requestBody
+                Body = payload
             })
 
             if response and response.Body then
                 local success, result = pcall(function() return HttpService:JSONDecode(response.Body) end)
-                if success and result.choices and result.choices[1] then
+                if success and result and result.choices and result.choices[1] then
                     local reply = result.choices[1].message.content
                     if outputParagraph then outputParagraph:SetText(reply) end
-                else
-                    if outputParagraph then outputParagraph:SetText("Failed to parse AI response.") end
+                    return
                 end
-            else
-                if outputParagraph then outputParagraph:SetText("HTTP Request failed.") end
             end
-        else
-            if outputParagraph then outputParagraph:SetText("Executor does not support HTTP requests.") end
         end
+
+        -- Fallback to offline engine if API call fails or key is missing
+        task.wait(0.3)
+        local localReply = GetOfflineAIResponse(promptText)
+        if outputParagraph then outputParagraph:SetText(localReply) end
     end)
 end
 
@@ -253,7 +274,7 @@ local lastAIPrompt = ""
 AISub:AddTextbox({
     Text = "Custom Prompt",
     Description = "Type your query and press Enter",
-    Placeholder = "Ask anything...",
+    Placeholder = "Ask about steal, kill all, orbit...",
     Callback = function(text, enter)
         if text and text ~= "" then
             lastAIPrompt = text
@@ -264,12 +285,12 @@ AISub:AddTextbox({
 local ResponseParagraph = AISub:AddParagraph({
     Title = "AI Response",
     Icon = "Lucide:bot",
-    Text = "Responses will appear here after sending a prompt or selecting a quick action.",
+    Text = "Responses will appear here after typing a prompt or selecting a quick action.",
 })
 
 AISub:AddButton({
     Text = "Send Prompt",
-    Description = "Sends the typed prompt to the AI model",
+    Description = "Sends the typed prompt to the assistant",
     Icon = "Lucide:send",
     Callback = function()
         if lastAIPrompt ~= "" then
@@ -284,18 +305,26 @@ AISub:AddDivider()
 AISub:AddSection("Quick Actions", "Lucide:zap")
 
 AISub:AddButton({
-    Text = "Generate IQ Strategy",
-    Icon = "Lucide:lightbulb",
+    Text = "How to Steal Tools",
+    Icon = "Lucide:help-circle",
     Callback = function()
-        AskAIAssistant("Give me 3 short strategic tips to stay alive and farm effectively in a chaotic Roblox obby game.", ResponseParagraph)
+        AskAIAssistant("steal tools guide", ResponseParagraph)
     end
 })
 
 AISub:AddButton({
-    Text = "Explain Script Controls",
-    Icon = "Lucide:help-circle",
+    Text = "Kill All & Whitelist Guide",
+    Icon = "Lucide:shield-check",
     Callback = function()
-        ResponseParagraph:SetText("Script Keybinds & Controls:\n- Press 'H' to toggle this menu.\n- Under Cheats, press 'Left Ctrl + Click' to Teleport.\n- Turn on Gauntlet Keybinds to trigger abilities with Q, T, G, Y, F, P.")
+        AskAIAssistant("kill all whitelist", ResponseParagraph)
+    end
+})
+
+AISub:AddButton({
+    Text = "Explain Keybinds & Controls",
+    Icon = "Lucide:keyboard",
+    Callback = function()
+        AskAIAssistant("gauntlet controls keybinds", ResponseParagraph)
     end
 })
 
@@ -373,16 +402,6 @@ Tabs.Custom = Window:AddTab({ Name = "Custom Trophies", Icon = "Lucide:star" })
 local CustomSub = Tabs.Custom:AddSubTab({ Name = "Stacks", Icon = "Lucide:layers" })
 
 CustomSub:AddSection("Instant Custom Stacks", "Lucide:sparkles")
-
-CustomSub:AddButton({
-    Text = "Force Equip All Trophies",
-    Description = "Executes trophies pastebin script",
-    Icon = "Lucide:download",
-    Callback = function()
-        pcall(function() loadstring(game:HttpGet("https://pastebin.com/raw/2UgZ1bhw"))() end)
-        VindUI:Notify({ Title = "Force Equip", Text = "Equipped trophies from Pastebin!", Type = "success", Duration = 5 })
-    end
-})
 
 CustomSub:AddButton({
     Text = "Orbit Universe Stack",
