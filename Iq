@@ -13,7 +13,7 @@ local CONFIG = {
 	SourceUrl = "https://raw.githubusercontent.com/Skinny-yz/VVind-UI/refs/heads/main/src.lua",
 	FeedbackWebhook = "",
 	CloudBaseUrl = "",
-	OpenRouterApiKey = "", -- Insert your OpenRouter API Key here if using the AI feature
+	OpenRouterApiKey = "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", -- Insert your OpenRouter API Key here if using the AI feature
 }
 
 local VindUI = loadstring(game:HttpGet(CONFIG.SourceUrl))()
