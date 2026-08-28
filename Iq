@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() or Players.LocalPlayer
 
@@ -12,7 +13,7 @@ local CONFIG = {
 	SourceUrl = "https://raw.githubusercontent.com/Skinny-yz/VVind-UI/refs/heads/main/src.lua",
 	FeedbackWebhook = "",
 	CloudBaseUrl = "",
-	OpenRouterApiKey = "",
+	OpenRouterApiKey = "", -- Insert your OpenRouter API Key here if using the AI feature
 }
 
 local VindUI = loadstring(game:HttpGet(CONFIG.SourceUrl))()
@@ -152,6 +153,54 @@ local function StealToolByName(toolName)
     end
 end
 
+-- AI Request Function
+local function AskAIAssistant(promptText, outputParagraph)
+    if CONFIG.OpenRouterApiKey == "" then
+        VindUI:Notify({ Title = "AI Assistant", Text = "OpenRouter API Key is missing in CONFIG!", Type = "error", Duration = 5 })
+        if outputParagraph then outputParagraph:SetText("Error: Set your OpenRouterApiKey in the CONFIG table at the top of the script.") end
+        return
+    end
+
+    if outputParagraph then outputParagraph:SetText("Thinking...") end
+
+    task.spawn(function()
+        local requestBody = HttpService:JSONEncode({
+            model = "openai/gpt-3.5-turbo",
+            messages = {
+                { role = "system", content = "You are an intelligent gaming assistant embedded in a Roblox script interface." },
+                { role = "user", content = promptText }
+            }
+        })
+
+        local httpRequest = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
+        if httpRequest then
+            local response = httpRequest({
+                Url = "https://openrouter.ai/api/v1/chat/completions",
+                Method = "POST",
+                Headers = {
+                    ["Authorization"] = "Bearer " .. CONFIG.OpenRouterApiKey,
+                    ["Content-Type"] = "application/json"
+                },
+                Body = requestBody
+            })
+
+            if response and response.Body then
+                local success, result = pcall(function() return HttpService:JSONDecode(response.Body) end)
+                if success and result.choices and result.choices[1] then
+                    local reply = result.choices[1].message.content
+                    if outputParagraph then outputParagraph:SetText(reply) end
+                else
+                    if outputParagraph then outputParagraph:SetText("Failed to parse AI response.") end
+                end
+            else
+                if outputParagraph then outputParagraph:SetText("HTTP Request failed.") end
+            end
+        else
+            if outputParagraph then outputParagraph:SetText("Executor does not support HTTP requests.") end
+        end
+    end)
+end
+
 -- Player Join Listener
 Players.PlayerAdded:Connect(function(p)
     if p.Name:lower() == "ncraftpalt" then 
@@ -191,6 +240,63 @@ end)
 StatusSub:AddDivider()
 StatusSub:AddSystemInfoGrid({
 	Description = "Live session info",
+})
+
+-- ---------- AI ASSISTANT ----------
+Tabs.AIAssistant = Window:AddTab({ Name = "AI Assistant", Icon = "Lucide:bot" })
+local AISub = Tabs.AIAssistant:AddSubTab({ Name = "Chat Assistant", Icon = "Lucide:message-square" })
+
+AISub:AddSection("Ask the Assistant", "Lucide:sparkles")
+
+local lastAIPrompt = ""
+
+AISub:AddTextbox({
+    Text = "Custom Prompt",
+    Description = "Type your query and press Enter",
+    Placeholder = "Ask anything...",
+    Callback = function(text, enter)
+        if text and text ~= "" then
+            lastAIPrompt = text
+        end
+    end
+})
+
+local ResponseParagraph = AISub:AddParagraph({
+    Title = "AI Response",
+    Icon = "Lucide:bot",
+    Text = "Responses will appear here after sending a prompt or selecting a quick action.",
+})
+
+AISub:AddButton({
+    Text = "Send Prompt",
+    Description = "Sends the typed prompt to the AI model",
+    Icon = "Lucide:send",
+    Callback = function()
+        if lastAIPrompt ~= "" then
+            AskAIAssistant(lastAIPrompt, ResponseParagraph)
+        else
+            VindUI:Notify({ Title = "AI Assistant", Text = "Please enter a prompt first!", Type = "warning", Duration = 3 })
+        end
+    end
+})
+
+AISub:AddDivider()
+AISub:AddSection("Quick Actions", "Lucide:zap")
+
+AISub:AddButton({
+    Text = "Generate IQ Strategy",
+    Icon = "Lucide:lightbulb",
+    Callback = function()
+        AskAIAssistant("Give me 3 short strategic tips to stay alive and farm effectively in a chaotic Roblox obby game.", ResponseParagraph)
+    end
+})
+
+AISub:AddButton({
+    Text = "Explain Script Controls",
+    Icon = "Lucide:help-circle",
+    Callback = function()
+        ResponseParagraph:SetText("Script Keybinds & Controls:\n- Press 'H' to toggle this menu.\n- Under Cheats, press 'Left Ctrl + Click' to Teleport.\n- Turn on Gauntlet Keybinds to trigger abilities with Q, T, G, Y, F, P.")
+    end
 })
 
 -- ---------- TELEPORTS ----------
@@ -607,6 +713,9 @@ StealSub:AddSection("Targeted Tool Stealer", "Lucide:grab")
 
 local stealToolsList = {
     { Title = "Steal Slap", Tool = "Slap" },
+    { Title = "Steal IQ 1.945g", Tool = "IQ 1.945g" },
+    { Title = "Steal Big Mac", Tool = "Big Mac" },
+    { Title = "Steal Super Ultimate Cheese", Tool = "Super Ultimate Cheese" },
 }
 
 for _, st in ipairs(stealToolsList) do
@@ -614,46 +723,8 @@ for _, st in ipairs(stealToolsList) do
         Text = st.Title,
         Description = "Steals " .. st.Tool .. " from any player in game",
         Icon = "Lucide:scissors",
-        Callback = function() Slap(st.Tool) end
+        Callback = function() StealToolByName(st.Tool) end
     })
-local function StealToolByName(Slap)
-    local lplayer = LocalPlayer
-    local char = lplayer.Character or lplayer.CharacterAdded:Wait()
-    local targetTool = nil
-    
-    -- Searches through all other players' characters and backpacks
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= lplayer then
-            if player.Character then
-                targetTool = player.Character:FindFirstChild(Slap)
-            end
-            if not targetTool and player:FindFirstChild("Backpack") then
-                targetTool = player.Backpack:FindFirstChild(Slap)
-            end
-            if targetTool then break end
-        end
-    end
-
-    if targetTool then
-        local handle = targetTool:FindFirstChild("Handle") or targetTool:FindFirstChildWhichIsA("BasePart")
-        local arm = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-        
-        if handle and arm then
-            targetTool.Parent = char
-            local weld = Instance.new("WeldConstraint")
-            weld.Part0 = arm
-            weld.Part1 = handle
-            weld.Parent = handle
-            VindUI:Notify({ Title = "Steal " .. Slap, Text = "Successfully stole " .. Slap .. " and welded to character!", Type = "success", Duration = 5 })
-        else
-            targetTool.Parent = lplayer:WaitForChild("Backpack")
-            VindUI:Notify({ Title = "Steal " .. Slap, Text = "Stole " .. Slap .. " to Backpack!", Type = "success", Duration = 5 })
-        end
-    else
-        VindUI:Notify({ Title = "Steal " .. Slap, Text = "No player currently has '" .. Slap .. "' equipped or in Backpack.", Type = "warning", Duration = 5 })
-    end
-end
-
 end
 
 -- ---------- SETTINGS & KEYBINDS ----------
@@ -704,4 +775,4 @@ GeneralSettings:AddButton({
 Window:SelectTab("Profile & Time")
 Window:Open()
 
-print("[Success] Vind UI Reborn script fully loaded.")
+print("[Success] Vind UI Reborn script
