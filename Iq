@@ -1,0 +1,707 @@
+-- ==================== VIND UI REBORN CONVERSION ====================
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() or Players.LocalPlayer
+
+local CONFIG = {
+	SourceUrl = "https://raw.githubusercontent.com/Skinny-yz/VVind-UI/refs/heads/main/src.lua",
+	FeedbackWebhook = "",
+	CloudBaseUrl = "",
+	OpenRouterApiKey = "",
+}
+
+local VindUI = loadstring(game:HttpGet(CONFIG.SourceUrl))()
+VindUI:PreloadIcons({ "Lucide", "Material", "Phosphor", "SF" })
+VindUI:SetScaleRange(0.75, 1.35)
+
+local TOGGLE_KEY = Enum.KeyCode.H
+
+local Window = VindUI:CreateWindow({
+	Title = "iq obby script",
+	Subtitle = "made by god demon",
+	Icon = "Lucide:sparkles",
+	Size = UDim2.fromOffset(660, 500),
+	MinSize = Vector2.new(520, 380),
+	Draggable = true,
+	Resizable = true,
+	UseBlur = true,
+	DefaultTab = "Profile & Time",
+})
+
+VindUI:Notify({
+	Title = "Script Executed!",
+	Text = string.format("User: %s (@%s)\nUserId: %d", LocalPlayer.DisplayName, LocalPlayer.Name, LocalPlayer.UserId),
+	Type = "success",
+	Duration = 7,
+})
+
+-- ==================== CORE FUNCTIONS & LOGIC ====================
+
+local function PurchaseItem(name)
+    local remote = ReplicatedStorage:WaitForChild("Purchasing", 5)
+    if remote then pcall(function() remote:InvokeServer(name, 149827570) end) end
+end
+
+-- Orbit System Setup
+local ActiveOrbitConnection = nil
+
+local function EquipAndOrbit(itemList, radius, speed)
+    if ActiveOrbitConnection then
+        ActiveOrbitConnection:Disconnect()
+        ActiveOrbitConnection = nil
+    end
+
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local bp = LocalPlayer:WaitForChild("Backpack")
+    local toolsToOrbit = {}
+
+    for _, itemName in ipairs(itemList) do
+        PurchaseItem(itemName)
+        task.wait(0.25)
+        local tool = bp:FindFirstChild(itemName) or char:FindFirstChild(itemName)
+        if tool and tool:IsA("Tool") then
+            tool.Parent = char
+            table.insert(toolsToOrbit, tool)
+        end
+    end
+
+    local angle = 0
+    local numTools = #toolsToOrbit
+
+    if numTools > 0 then
+        ActiveOrbitConnection = RunService.RenderStepped:Connect(function(dt)
+            if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+            angle = angle + (dt * speed)
+
+            for i, tool in ipairs(toolsToOrbit) do
+                if tool and tool.Parent == char then
+                    local offsetAngle = angle + ((i - 1) * (math.pi * 2 / numTools))
+                    local x = math.cos(offsetAngle) * radius
+                    local z = math.sin(offsetAngle) * radius
+                    
+                    tool.Grip = CFrame.new(x, 0, z)
+                    tool.GripPos = Vector3.new(x, 0, z)
+                end
+            end
+        end)
+        VindUI:Notify({ Title = "Orbit System", Text = "Orbiting " .. tostring(numTools) .. " items around player!", Type = "info", Duration = 5 })
+    end
+end
+
+local function EquipAndGrip(itemList, notifyTitle)
+    if ActiveOrbitConnection then
+        ActiveOrbitConnection:Disconnect()
+        ActiveOrbitConnection = nil
+    end
+
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local bp = LocalPlayer:WaitForChild("Backpack")
+    for _, item in ipairs(itemList) do
+        PurchaseItem(item.name)
+        task.wait(0.25)
+        local tool = bp:FindFirstChild(item.name) or char:FindFirstChild(item.name)
+        if tool and tool:IsA("Tool") then
+            tool.Parent = char
+            task.wait(0.05)
+            tool.Grip = CFrame.new(item.pos.X, item.pos.Y, item.pos.Z) * CFrame.Angles(math.rad(item.rot.X), math.rad(item.rot.Y), math.rad(item.rot.Z))
+            tool.GripPos = item.pos
+        end
+    end
+    VindUI:Notify({ Title = notifyTitle, Text = "Equipped & Aligned!", Type = "success", Duration = 5 })
+end
+
+local function StealToolByName(toolName)
+    local lplayer = LocalPlayer
+    local char = lplayer.Character or lplayer.CharacterAdded:Wait()
+    local targetTool = nil
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= lplayer then
+            if player.Character then
+                targetTool = player.Character:FindFirstChild(toolName)
+            end
+            if not targetTool and player:FindFirstChild("Backpack") then
+                targetTool = player.Backpack:FindFirstChild(toolName)
+            end
+            if targetTool then break end
+        end
+    end
+
+    if targetTool then
+        local handle = targetTool:FindFirstChild("Handle") or targetTool:FindFirstChildWhichIsA("BasePart")
+        local arm = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+        
+        if handle and arm then
+            targetTool.Parent = char
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0 = arm
+            weld.Part1 = handle
+            weld.Parent = handle
+            VindUI:Notify({ Title = "Steal " .. toolName, Text = "Successfully stole " .. toolName .. " and welded to character!", Type = "success", Duration = 5 })
+        else
+            targetTool.Parent = lplayer:WaitForChild("Backpack")
+            VindUI:Notify({ Title = "Steal " .. toolName, Text = "Stole " .. toolName .. " to Backpack!", Type = "success", Duration = 5 })
+        end
+    else
+        VindUI:Notify({ Title = "Steal " .. toolName, Text = "No player currently has '" .. toolName .. "' equipped or in Backpack.", Type = "warning", Duration = 5 })
+    end
+end
+
+-- Player Join Listener
+Players.PlayerAdded:Connect(function(p)
+    if p.Name:lower() == "ncraftpalt" then 
+        VindUI:Notify({ Title = "⚠️ ADMIN DETECTED", Text = "ncraftpalt joined!", Type = "error", Duration = 15 })
+    end
+end)
+
+-- ==================== UI SETUP ====================
+
+local Tabs = {}
+
+-- ---------- PROFILE & TIME ----------
+Tabs.Profile = Window:AddTab({ Name = "Profile & Time", Icon = "Lucide:user" })
+
+local StatusSub = Tabs.Profile:AddSubTab({ Name = "Status", Icon = "Lucide:info" })
+
+StatusSub:AddCard({
+	UserId = LocalPlayer.UserId,
+	Title = "Logged in as: " .. LocalPlayer.DisplayName,
+	Description = string.format("Username: @%s | ID: %d", LocalPlayer.Name, LocalPlayer.UserId),
+})
+
+local ClockParagraph = StatusSub:AddParagraph({
+	Title = "Clock Info",
+	Icon = "Lucide:clock",
+	Text = "Loading clock data...",
+})
+
+task.spawn(function()
+    while task.wait(1) do
+        pcall(function()
+            ClockParagraph:SetText(string.format("Clock: %s\nDate: %s\nIn-Game: %s", os.date("%I:%M:%S %p"), os.date("%A, %B %d, %Y"), Lighting.TimeOfDay))
+        end)
+    end
+end)
+
+StatusSub:AddDivider()
+StatusSub:AddSystemInfoGrid({
+	Description = "Live session info",
+})
+
+-- ---------- TELEPORTS ----------
+Tabs.Teleports = Window:AddTab({ Name = "Teleports", Icon = "Lucide:map-pin" })
+local PlanetSub = Tabs.Teleports:AddSubTab({ Name = "Planet Teleports", Icon = "Lucide:globe" })
+
+PlanetSub:AddSection("Planets", "Lucide:rocket")
+
+local function teleportToPlanet(planetName, offsetX, offsetY, offsetZ)
+    local character = LocalPlayer.Character
+    local target = workspace:FindFirstChild(planetName, true)
+    local myOffsetX, myOffsetY, myOffsetZ = offsetX or 0, offsetY or 6, offsetZ or 0
+    
+    if character and target then
+        local finalPos = target:GetPivot().Position + Vector3.new(myOffsetX, myOffsetY, myOffsetZ)
+        character:MoveTo(finalPos)
+        VindUI:Notify({ Title = "Teleport Success", Text = "Teleported to " .. planetName, Type = "success", Duration = 3 })
+    else
+        VindUI:Notify({ Title = "Error", Text = "Could not find " .. tostring(planetName) .. " model!", Type = "error", Duration = 3 })
+    end
+end
+
+local planets = {
+    {"Battle Earth", 75, 0, 0}, {"1400", 0, 6, 0}, {"3V1", 0, 6, 0}, {"Mars", 0, 6, 0},
+    {"Mercury", 0, 6, 0}, {"Math-2024", 0, 6, 0}, {"Neptune", 0, 100, 0}, {"P-4", 0, 6, 0},
+    {"cell-2023", 0, 6, 0}, {"Uranus", 0, 30, 0}, {"Jupiter", 0, 6, 0}, {"Blood Moon", 0, 6, 0},
+    {"Death", 0, 6, 0}, {"techno-24", 0, 6, 0}, {"Wish", 0, 6, 0}, {"The Moon", 0, 6, 0}, {"Mars-2150", 0, 6, 0}
+}
+
+for _, p in ipairs(planets) do
+    PlanetSub:AddButton({
+        Text = "Teleport to " .. p[1],
+        Icon = "Lucide:navigation",
+        Callback = function() teleportToPlanet(p[1], p[2], p[3], p[4]) end
+    })
+end
+
+-- ---------- ITEM CATEGORIES ----------
+Tabs.Items = Window:AddTab({ Name = "Item Shop", Icon = "Lucide:shopping-bag" })
+
+local ItemCategories = {
+    {TabTitle = "Event Items", Icon = "Lucide:sparkles", SectionTitle = "Event Limiteds", Items = {"IQ 32T Medal", "IQ 845M", "IQ 55 Septillion", "IQ 999,999M", "IQ 1A7", "IQ 999,999", "IQ -23 Nonillion", "IQ 2M", "IQ 602 Nonillion", "IQ 765M", "IQ 97M", "IQ 300 Trillion", "IQ 450 Quadrillion", "IQ 999 Quadrillion", "IQ -68M", "IQ 750 Decillion", "IQ 1 Undecillion", "IQ 650 Quadrillion"}},
+    {TabTitle = "Galaxy Variants", Icon = "Lucide:user", SectionTitle = "Galaxy Man Variants", Items = {"IQ", "IQ Concept", "Cosmic"}},
+    {TabTitle = "Glove Variants", Icon = "Lucide:hand", SectionTitle = "Glove Variants", Items = {"Solar Glove", "Solar Glove Recoloured", "InfinityGauntlet"}},
+    {TabTitle = "Medal Trophies", Icon = "Lucide:award", SectionTitle = "Medal Trophies", Items = {"IQ -1 Billion Medal", "IQ 10 Decillion Medal", "IQ 1 Googol Medal", "IQ 1 Vigintillion Medal", "IQ 20QA Medal", "IQ 2 Vigintillion Medal", "IQ 1T Medal Mini's", "IQ 1T Medal Anniversary Skin", "Mini IQ -1 Billion Medal"}},
+    {TabTitle = "Poop Variants", Icon = "Lucide:circle", SectionTitle = "Poop Variants", Items = {"IQ poopy", "IQ poopillion diarrhea", "IQ poopillion"}},
+    {TabTitle = "Concept IQ", Icon = "Lucide:lightbulb", SectionTitle = "Concepts", Items = {"IQ 1 Decillion Concept", "IQ 1 Octillion Concept"}},
+    {TabTitle = "Cool Items", Icon = "Lucide:smile", SectionTitle = "Cool Items", Items = {"SpaceSandwich", "ClassicTrowel", "Flying Telescope", "FreezeRay", "Smore", "Spray"}},
+    {TabTitle = "Galaxy IQs", Icon = "Lucide:globe", SectionTitle = "Galaxy 1 & 2 IQ", Items = {"IQ 700 Decillion", "IQ 100 Decillion Trophy", "IQ 600 Nonillion", "IQ 1Q Piece", "IQ 1T Piece", "IQ 5B", "IQ 1B Piece", "IQ -70M", "IQ 1 Tetralogue", "IQ 650 Nonillion", "IQ 556M"}},
+    {TabTitle = "OG Items", Icon = "Lucide:star", SectionTitle = "Og Iq", Items = {"IQ 1 Decillion OG", "IQ 10 Nonillion", "IQ 1 Nonillion OG", "IQ 1 Septillion OG", "IQ 1 Quintillion OG", "IQ 1 Quadrillion OG", "IQ 1T OG", "IQ 1B OG", "IQ 1 Googol"}},
+    {TabTitle = "Cool Trophies", Icon = "Lucide:trophy", SectionTitle = "Cool Thing", Items = {"IQ 4,300,000", "IQ 1 Googolplex", "IQ 1 Centillion", "IQ 1.1 Quadrillion", "IQ 1 Trigentillion", "Arena Trophy", "Battle Trophy", "IQ 200 Trillion", "IQ -32 Nonillion", "IQ -43 Nonillion", "Galaxy", "IQ -300M", "IQ 305M", "Toy Spaceship", "Robux Trophy", "IQ Rainbow", "Supporter Trophy", "IQ 7M", "IQ 4M", "IQ 20K Trophy", "10M VISITS TROPHY", "IQ 1....K Trophy", "IQ 999.9M", "IQ 945M", "IQ 250M", "IQ 9M", "IQ 200M", "IQ 45M", "IQ 13M", "IQ 45M", "IQ 30M", "IQ 1 Trophy", "IQ 1 Octillion", "IQ 21M", "IQ 1K OG", "IQ 100K OG", "IQ 1M OG", "Virus Trophy", "IQ 2M Trophy", "IQ 0 Trophy", "IQ milos", "IQ 1x1", "IQ 650M Trophy", "IQ Icecream", "IQ Omega", "IQ 72M", "Tools"}},
+    {TabTitle = "Billion Tools", Icon = "Lucide:coins", SectionTitle = "Billion Items", Items = {"MagicCarpet", "Moneybag", "FuseBomb", "EarthOrb", "BodySwapPotion", "Classic Plane", "MedusaHead", "Taser", "ThrowingBarrel"}},
+    {TabTitle = "Recolored Trophies", Icon = "Lucide:palette", SectionTitle = "Recolored Trophy", Items = {"IQ 1.1B Trophy", "IQ 1.1 Quadrillion", "IQ 5 Quintillion", "IQ 3.5 Trigentillion", "IQ 50M Trophy", "IQ 2 Septillion", "IQ 1.2 Septillion", "IQ 101K Trophy", "IQ 15M", "IQ 150K Trophy", "IQ 1.5M Trophy", "IQ 1.3M Trophy", "IQ 16M", "IQ 1.5 Nonillion", "IQ 2 Nonillion Medal", "IQ 3 Nonillion Medal", "IQ -71M", "IQ 4 Septillion"}},
+    {TabTitle = "Rusted & Forgotten", Icon = "Lucide:archive", SectionTitle = "Rusted & Forgotten Items", Items = {"IQ 100 trophy", "IQ 200 trophy", "IQ 40 trophy", "IQ 20 trophy", "IQ 0 trophy"}},
+    {TabTitle = "Useful Tools", Icon = "Lucide:wrench", SectionTitle = "Vehicles", Items = {"Galaxy Warp", "IQ Brain Cell", "Spaceship", "GoldSpaceship", "IQ 702 Decillion", "IQ 601 Nonillion", "RubySpaceship", "Galaxy Spaceship", "Carbon Fiber Spaceship", "AmethystSpaceship", "EmeraldSpaceship", "IQ 232 Decillion", "IQ 4.6B", "IQ 50 Quintillion", "Spaceship Traveler", "IQ 605 Nonillion", "IQ 1900", "IQ 1969", "SapphireSpaceship", "DiamondSpaceship", "Bronze Spaceship"}},
+    {TabTitle = "Dangerous Tools", Icon = "Lucide:flame", SectionTitle = "Dangerous thing", Items = {"LaserScythe", "LaserFingerPointers", "RedHyperLaser", "ultimate cheese", "Redstone Sword", "Fivetuple Cheese Burger", "BananaPeel", "Galaxy Katana", "Weapon Of IQ 999.9M", "ultimate cheesey", "WizardFlySpell", "StarbloxLatte", "Slap", "Spray"}},
+    {TabTitle = "Mini Variants", Icon = "Lucide:minimize-2", SectionTitle = "Mini Tiers", Items = {"IQ Omega Mini's", "IQ 1 Googol Medal Mini's", "IQ 1 Trigentillion Mini's", "IQ 1 Septillion Mini's", "IQ 20QA Medal Mini's", "IQ 1B Trophy Mini's", "IQ 36K Trophy Mini", "IQ 50K Trophy Mini", "IQ 100K Trophy Mini", "IQ 200K Trophy Mini", "IQ 300K Trophy Mini", "IQ 400K Trophy Mini", "IQ 500K Trophy Mini"}}
+}
+
+for _, cat in ipairs(ItemCategories) do
+    local sub = Tabs.Items:AddSubTab({ Name = cat.TabTitle, Icon = cat.Icon })
+    sub:AddSection(cat.SectionTitle, cat.Icon)
+    for _, item in ipairs(cat.Items) do
+        sub:AddButton({
+            Text = item,
+            Icon = "Lucide:plus",
+            Callback = function() PurchaseItem(item) end
+        })
+    end
+end
+
+-- ---------- CUSTOM TROPHIES ----------
+Tabs.Custom = Window:AddTab({ Name = "Custom Trophies", Icon = "Lucide:star" })
+local CustomSub = Tabs.Custom:AddSubTab({ Name = "Stacks", Icon = "Lucide:layers" })
+
+CustomSub:AddSection("Instant Custom Stacks", "Lucide:sparkles")
+
+CustomSub:AddButton({
+    Text = "Force Equip All Trophies",
+    Description = "Executes trophies pastebin script",
+    Icon = "Lucide:download",
+    Callback = function()
+        pcall(function() loadstring(game:HttpGet("https://pastebin.com/raw/2UgZ1bhw"))() end)
+        VindUI:Notify({ Title = "Force Equip", Text = "Equipped trophies from Pastebin!", Type = "success", Duration = 5 })
+    end
+})
+
+CustomSub:AddButton({
+    Text = "Orbit Universe Stack",
+    Description = "Orbits Googol Medal, Googolplex, and Galaxy around character",
+    Icon = "Lucide:orbit",
+    Callback = function()
+        local universeItems = {"IQ 1 Googol Medal", "IQ 1 Googolplex", "Galaxy"}
+        EquipAndOrbit(universeItems, 25, 1.5)
+    end
+})
+
+CustomSub:AddDivider()
+CustomSub:AddSection("Preset Static Stacks", "Lucide:box")
+
+local Stacks = {
+    {Name = "Universe Static Stack", Items = {
+        {name = "IQ 1 Googol Medal", pos = Vector3.new(25, 0, 0), rot = Vector3.new(0, 0, 0)},
+        {name = "IQ 1 Googolplex", pos = Vector3.new(-25, 0, 0), rot = Vector3.new(0, 0, 0)},
+        {name = "Galaxy", pos = Vector3.new(3, 0, 25), rot = Vector3.new(0, 0, 0)}
+    }},
+    {Name = "IQ True OG", Items = {{name = "IQ 1 Decillion OG", pos = Vector3.new(-9, -3, -6), rot = Vector3.new(0, 0, 0)}, {name = "IQ 1 Nonillion OG", pos = Vector3.new(-5.3, 0, 0), rot = Vector3.new(9.8, 100, 0)}, {name = "IQ 1 Septillion OG", pos = Vector3.new(-9, -2.6, -12), rot = Vector3.new(-6.3, 100, 0)}, {name = "IQ 1 Quintillion OG", pos = Vector3.new(-2.3, -8.2, -6), rot = Vector3.new(-9.8, -3, -21)}, {name = "IQ 10 Nonillion", pos = Vector3.new(9.8, -26, 0), rot = Vector3.new(-6.3, 100, 0)}}},
+    {Name = "IQ Omega", Items = {{name = "IQ 1T OG", pos = Vector3.new(-4.5, 2, -9.5), rot = Vector3.new(15, 0, -9)}, {name = "IQ 1 Quintillion OG", pos = Vector3.new(3, 0, -4), rot = Vector3.new(0, 10, 0)}, {name = "IQ 1B Trophy Mini's", pos = Vector3.new(-5.3, -2.5, -4.04), rot = Vector3.new(-5, 100, 0)}}},
+    {Name = "iq 4.5 trigenllion", Items = {{name = "IQ 3.5 Trigentillion", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 100, 0)}, {name = "IQ 1 Trigentillion", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 100, 0)}}},
+    {Name = "iq -999 teraloge", Items = {{name = "IQ 1 Trigentillion", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 50, 0)}, {name = "IQ 10 Decillion Medal", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 100, 0)}, {name = "IQ 3.5 Trigentillion", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 150, 0)}, {name = "IQ -1 Billion Medal", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 200, 0)}, {name = "IQ 1 Decillion OG", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 250, 0)}, {name = "IQ 1 Septillion OG", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 300, 0)}, {name = "IQ 1T OG", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 350, 0)}, {name = "IQ 1 Googol", pos = Vector3.new(-9.8, -2, -13), rot = Vector3.new(21, 1450, 0)}}},
+    {Name = "IQ 5 grillion concept", Items = {{name = "IQ Concept", pos = Vector3.new(-5.3, -2.5, -12), rot = Vector3.new(-5, 100, -9)}, {name = "IQ 1T Piece", pos = Vector3.new(-4.5, 2, -9.5), rot = Vector3.new(15, 0, -9)}, {name = "IQ 1Q Piece", pos = Vector3.new(-5.3, -2.5, -12), rot = Vector3.new(-5, 100, -9)}, {name = "IQ Icecream", pos = Vector3.new(-5.3, -2.5, -12), rot = Vector3.new(-5, 100, -9)}, {name = "IQ 1 Octillion Concept", pos = Vector3.new(-5.3, -2.5, -12), rot = Vector3.new(-5, 100, -9)}}},
+    {Name = "Triple Nonillion Stack", Items = {
+        {name = "IQ 3 Nonillion Medal", pos = Vector3.new(-9, 2, -9.5), rot = Vector3.new(15, 0, -9)},
+        {name = "IQ 1 Nonillion OG", pos = Vector3.new(-16.7, 2, -9.5), rot = Vector3.new(15, 100, -9)},
+        {name = "IQ 2 Nonillion Medal", pos = Vector3.new(14, 0, -4), rot = Vector3.new(0, 10, -9)}
+    }},
+    {Name = "Poop Stack", Items = {
+        {name = "IQ poopy", pos = Vector3.new(-9, 0, 0), rot = Vector3.new(0, 0, 0)},
+        {name = "IQ poopillion diarrhea", pos = Vector3.new(13, 0, 0), rot = Vector3.new(0, 0, 0)},
+        {name = "IQ poopillion", pos = Vector3.new(0, 0, 10), rot = Vector3.new(0, -12, 0)}
+    }}
+}
+
+for _, st in ipairs(Stacks) do 
+    CustomSub:AddButton({
+        Text = st.Name, 
+        Icon = "Lucide:package",
+        Callback = function() EquipAndGrip(st.Items, st.Name) end
+    }) 
+end
+
+-- ---------- UTILITIES ----------
+Tabs.Utilities = Window:AddTab({ Name = "Utilities", Icon = "Lucide:wrench" })
+local UtilSub = Tabs.Utilities:AddSubTab({ Name = "Scripts & Tools", Icon = "Lucide:code" })
+
+UtilSub:AddSection("Utility Tools", "Lucide:wrench")
+
+UtilSub:AddButton({
+    Text = "Load Drop GUI (Rainbow)",
+    Description = "Spawns a floating Rainbow Drop/Equip GUI",
+    Icon = "Lucide:palette",
+    Callback = function()
+        if CoreGui:FindFirstChild("Drop GUI") then CoreGui["Drop GUI"]:Destroy() end
+        local gui = Instance.new("ScreenGui", CoreGui) gui.Name = "Drop GUI"
+        local main = Instance.new("Frame", gui) main.Size = UDim2.new(0, 150, 0, 128) main.Position = UDim2.new(0.08, 0, 0.2, 0) main.Draggable = true main.Active = true
+        
+        local btn1 = Instance.new("TextButton", main) btn1.Text = "Drop" btn1.Size = UDim2.new(0, 55, 0, 50) btn1.Position = UDim2.new(0.05, 0, 0.1, 0)
+        local btn2 = Instance.new("TextButton", main) btn2.Text = "Equip" btn2.Size = UDim2.new(0, 58, 0, 50) btn2.Position = UDim2.new(0.55, 0, 0.1, 0)
+        local btn3 = Instance.new("TextButton", main) btn3.Text = "Version 1" btn3.Size = UDim2.new(0, 151, 0, 34) btn3.Position = UDim2.new(0, 0, 1, 0)
+        local btn4 = Instance.new("TextButton", main) btn4.Text = "skidded by god demon" btn4.Size = UDim2.new(0, 151, 0, 34) btn4.Position = UDim2.new(0, 0, -0.26, 0)
+
+        btn1.MouseButton1Down:Connect(function() if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool") then LocalPlayer.Character:FindFirstChildOfClass("Tool").Parent = workspace end end)
+        btn2.MouseButton1Down:Connect(function() if LocalPlayer.Backpack:FindFirstChildOfClass("Tool") then LocalPlayer.Backpack:FindFirstChildOfClass("Tool").Parent = LocalPlayer.Character end end)
+
+        local hue = 0
+        RunService.RenderStepped:Connect(function(dt)
+            hue = (hue + dt * 0.25) % 1
+            local col = Color3.fromHSV(hue, 0.8, 1)
+            btn1.BackgroundColor3, btn2.BackgroundColor3, btn3.BackgroundColor3, btn4.BackgroundColor3 = col, col, col, col
+        end)
+    end
+})
+
+UtilSub:AddButton({
+    Text = "Client Get All Items",
+    Description = "Clones all storage tools directly into Backpack",
+    Icon = "Lucide:folder-plus",
+    Callback = function()
+        for _, t in ipairs(ReplicatedStorage:WaitForChild("Tools"):GetChildren()) do 
+            if t:IsA("Tool") then t:Clone().Parent = LocalPlayer.Backpack end 
+        end
+    end
+})
+
+UtilSub:AddButton({
+    Text = "TP Meteorblue",
+    Icon = "Lucide:locate-fixed",
+    Callback = function()
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(20284, 31018, -84959)
+        end
+    end
+})
+
+UtilSub:AddDivider()
+UtilSub:AddSection("External Scripts", "Lucide:terminal")
+
+local Scripts = {
+    {"Load Crumbled Crown", "https://raw.githubusercontent.com/CrumbledCrown/CrumbledCrown/main/CrumbledCrown.lua"},
+    {"Subplace teleporter", "https://pastebin.com/raw/KmiuAFZh"},
+    {"Load Inf yield", "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"},
+    {"Load nameless admin", "https://raw.githubusercontent.com/FilteringEnabled/NamelessAdmin/main/Source"},
+    {"Load Dex", "https://rawscripts.net/raw/Universal-Script-Dex-Explorer-DPP-73687"},
+    {"Free gamepass", "https://rawscripts.net/raw/Universal-Script-FREE-GAMEPASS-OR-PRODUCT-KEYLESS-BEST-SCRIPT-205620"}
+}
+
+for _, s in ipairs(Scripts) do 
+    UtilSub:AddButton({
+        Text = s[1], 
+        Icon = "Lucide:external-link",
+        Callback = function() loadstring(game:HttpGet(s[2]))() end
+    }) 
+end
+
+-- ---------- CHEATS & CONTROLS ----------
+Tabs.Cheats = Window:AddTab({ Name = "Cheats & Controls", Icon = "Lucide:gamepad-2" })
+local CheatsSub = Tabs.Cheats:AddSubTab({ Name = "Combat & Movement", Icon = "Lucide:swords" })
+
+CheatsSub:AddSection("SafeZone Controls", "Lucide:shield-off")
+
+local removeSafeZoneEnabled = false
+CheatsSub:AddToggle({
+    Text = "Remove SafeZone Barriers",
+    Description = "Continuously deletes SafeZone and Barrier objects",
+    Default = false,
+    Callback = function(val)
+        removeSafeZoneEnabled = val
+        if removeSafeZoneEnabled then
+            task.spawn(function()
+                while removeSafeZoneEnabled do
+                    for _, obj in ipairs(workspace:GetDescendants()) do
+                        if obj:IsA("BasePart") then
+                            local name = obj.Name:lower()
+                            if name:find("safezone") or name:find("safe_zone") or name:find("safe zone") or name:find("barrier") or name:find("non-pvp") then
+                                obj:Destroy()
+                            end
+                        end
+                    end
+                    task.wait(1)
+                end
+            end)
+            VindUI:Notify({ Title = "SafeZone", Text = "Removing safe zones/barriers...", Type = "info", Duration = 3 })
+        end
+    end
+})
+
+CheatsSub:AddDivider()
+CheatsSub:AddSection("Gauntlet Keybinds", "Lucide:keyboard")
+
+local gauntletEnabled = false
+local gauntletCooldowns = {}
+
+CheatsSub:AddToggle({
+    Text = "Enable Gauntlet Keybinds",
+    Description = "Binds Q, T, G, Y, F, P keys to Infinity Gauntlet abilities",
+    Default = false,
+    Callback = function(val) gauntletEnabled = val end
+})
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or not gauntletEnabled then return end
+    local keyMap = {
+        [Enum.KeyCode.Q] = "Snap", [Enum.KeyCode.T] = "Teleport", [Enum.KeyCode.G] = "Grab",
+        [Enum.KeyCode.Y] = "Dance", [Enum.KeyCode.F] = "Forcefield", [Enum.KeyCode.P] = "Laser"
+    }
+    local remoteName = keyMap[input.KeyCode]
+    if remoteName and not gauntletCooldowns[remoteName] then
+        gauntletCooldowns[remoteName] = true
+        pcall(function() ReplicatedStorage.Remotes["InfinityGauntlet"][remoteName]:FireServer() end)
+        task.wait(3)
+        gauntletCooldowns[remoteName] = false
+    end
+end)
+
+CheatsSub:AddDivider()
+CheatsSub:AddSection("Movement & Autoclicker", "Lucide:zap")
+
+CheatsSub:AddToggle({
+    Text = "Infinite Jump",
+    Description = "Allows continuous jumping in mid-air",
+    Default = false,
+    Callback = function(val)
+        _G.InfJump = val
+        UserInputService.JumpRequest:Connect(function()
+            if _G.InfJump and LocalPlayer.Character then
+                local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum:ChangeState("Jumping") end
+            end
+        end)
+    end
+})
+
+CheatsSub:AddToggle({
+    Text = "Click TP (Hold Ctrl + Click)",
+    Description = "Teleports to mouse click position while holding Left Ctrl",
+    Default = false,
+    Callback = function(val)
+        _G.ClickTP = val
+        local mouse = LocalPlayer:GetMouse()
+        mouse.Button1Down:Connect(function()
+            if _G.ClickTP and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                    LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(mouse.Hit.p + Vector3.new(0, 3, 0))
+                end
+            end
+        end)
+    end
+})
+
+local autoclickerEnabled = false
+CheatsSub:AddToggle({
+    Text = "Background Auto-Clicker",
+    Description = "Auto clicks equipped tool every 0.05s",
+    Default = false,
+    Callback = function(val)
+        autoclickerEnabled = val
+        if autoclickerEnabled then
+            task.spawn(function()
+                while autoclickerEnabled do
+                    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                    if tool then tool:Activate() end
+                    task.wait(0.05)
+                end
+            end)
+        end
+    end
+})
+
+CheatsSub:AddDivider()
+CheatsSub:AddSection("Kill All Options", "Lucide:crosshair")
+
+local hkillAllEnabled = false
+CheatsSub:AddToggle({
+    Text = "Kill All (Must Hold Touch Damage Tool)",
+    Description = "Touches held tool handle against all players",
+    Default = false,
+    Callback = function(val)
+        hkillAllEnabled = val
+        if hkillAllEnabled then
+            task.spawn(function()
+                while hkillAllEnabled do
+                    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                    local handle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildOfClass("BasePart"))
+                    if handle and firetouchinterest then
+                        for _, player in ipairs(Players:GetPlayers()) do
+                            if player ~= LocalPlayer and player.Character then
+                                local targetPart = player.Character:FindFirstChild("HumanoidRootPart") or player.Character:FindFirstChild("Head")
+                                if targetPart then
+                                    firetouchinterest(targetPart, handle, 0)
+                                    firetouchinterest(targetPart, handle, 1)
+                                end
+                            end
+                        end
+                    end
+                    task.wait(0.1)
+                end
+            end)
+        end
+    end
+})
+
+local hkillAllWhitelistEnabled = false
+local manualWhitelist = {}
+
+local function isWhitelisted(targetPlayer)
+    if targetPlayer == LocalPlayer then return true end
+    local isFriend = false
+    pcall(function() isFriend = LocalPlayer:IsFriendsWith(targetPlayer.UserId) end)
+    if isFriend then return true end
+    for _, name in ipairs(manualWhitelist) do
+        if string.lower(targetPlayer.Name):find(string.lower(name)) or string.lower(targetPlayer.DisplayName):find(string.lower(name)) then
+            return true
+        end
+    end
+    return false
+end
+
+CheatsSub:AddTextbox({
+    Text = "Whitelist Player",
+    Description = "Type username or display name to whitelist",
+    Placeholder = "Type name here...",
+    Callback = function(text, enter)
+        if enter and text and text ~= "" then
+            table.insert(manualWhitelist, text)
+            VindUI:Notify({ Title = "Whitelist", Text = "Added '" .. text .. "' to whitelist.", Type = "success", Duration = 3 })
+        end
+    end
+})
+
+CheatsSub:AddToggle({
+    Text = "Kill All (Skips Friends & Whitelisted)",
+    Description = "Kills everyone except friends and whitelisted players",
+    Default = false,
+    Callback = function(val)
+        hkillAllWhitelistEnabled = val
+        if hkillAllWhitelistEnabled then
+            task.spawn(function()
+                while hkillAllWhitelistEnabled do
+                    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                    local handle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildOfClass("BasePart"))
+                    if handle and firetouchinterest then
+                        for _, player in ipairs(Players:GetPlayers()) do
+                            if not isWhitelisted(player) and player.Character then
+                                local targetPart = player.Character:FindFirstChild("HumanoidRootPart") or player.Character:FindFirstChild("Head")
+                                if targetPart then
+                                    firetouchinterest(targetPart, handle, 0)
+                                    firetouchinterest(targetPart, handle, 1)
+                                end
+                            end
+                        end
+                    end
+                    task.wait(0.1)
+                end
+            end)
+        end
+    end
+})
+
+-- ---------- STEAL TAB ----------
+Tabs.Steal = Window:AddTab({ Name = "Steal", Icon = "Lucide:zap" })
+local StealSub = Tabs.Steal:AddSubTab({ Name = "Steal Tools", Icon = "Lucide:hand" })
+
+StealSub:AddSection("Targeted Tool Stealer", "Lucide:grab")
+
+local stealToolsList = {
+    { Title = "Steal Slap", Tool = "Slap" },
+}
+
+for _, st in ipairs(stealToolsList) do
+    StealSub:AddButton({
+        Text = st.Title,
+        Description = "Steals " .. st.Tool .. " from any player in game",
+        Icon = "Lucide:scissors",
+        Callback = function() Slap(st.Tool) end
+    })
+local function StealToolByName(Slap)
+    local lplayer = LocalPlayer
+    local char = lplayer.Character or lplayer.CharacterAdded:Wait()
+    local targetTool = nil
+    
+    -- Searches through all other players' characters and backpacks
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= lplayer then
+            if player.Character then
+                targetTool = player.Character:FindFirstChild(Slap)
+            end
+            if not targetTool and player:FindFirstChild("Backpack") then
+                targetTool = player.Backpack:FindFirstChild(Slap)
+            end
+            if targetTool then break end
+        end
+    end
+
+    if targetTool then
+        local handle = targetTool:FindFirstChild("Handle") or targetTool:FindFirstChildWhichIsA("BasePart")
+        local arm = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+        
+        if handle and arm then
+            targetTool.Parent = char
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0 = arm
+            weld.Part1 = handle
+            weld.Parent = handle
+            VindUI:Notify({ Title = "Steal " .. Slap, Text = "Successfully stole " .. Slap .. " and welded to character!", Type = "success", Duration = 5 })
+        else
+            targetTool.Parent = lplayer:WaitForChild("Backpack")
+            VindUI:Notify({ Title = "Steal " .. Slap, Text = "Stole " .. Slap .. " to Backpack!", Type = "success", Duration = 5 })
+        end
+    else
+        VindUI:Notify({ Title = "Steal " .. Slap, Text = "No player currently has '" .. Slap .. "' equipped or in Backpack.", Type = "warning", Duration = 5 })
+    end
+end
+
+end
+
+-- ---------- SETTINGS & KEYBINDS ----------
+Tabs.Settings = Window:AddTab({ Name = "Settings", Icon = "SF:gear" })
+local GeneralSettings = Tabs.Settings:AddSubTab({ Name = "UI Settings", Icon = "SF:slider.horizontal.3" })
+
+GeneralSettings:AddSection("Interface Controls", "SF:gear")
+
+GeneralSettings:AddKeybind({
+	Text = "Toggle Menu Key",
+	Description = "Key used to show/hide the main interface",
+	Icon = "Phosphor:keyboard",
+	Flag = "toggleKey",
+	Default = TOGGLE_KEY,
+	Callback = function(key, kind)
+		if kind == "press" then Window:Toggle() end
+	end,
+})
+
+GeneralSettings:AddToggle({
+	Text = "Background Blur",
+	Description = "Blurs game world while menu is open",
+	Icon = "SF:drop",
+	Flag = "blur",
+	Default = true,
+	Callback = function(val) VindUI:SetBlurEnabled(val) end,
+})
+
+GeneralSettings:AddButton({
+	Text = "Unload UI Script",
+	Description = "Destroys the Vind UI interface completely",
+	Icon = "Lucide:power",
+	Callback = function()
+		VindUI:Confirm({
+			Title = "Unload UI?",
+			Text = "This destroys the entire panel. You will need to re-run the script.",
+			ConfirmText = "Unload",
+			CancelText = "Cancel",
+			Danger = true,
+			Window = Window,
+			Callback = function(confirmed)
+				if confirmed then VindUI:Unload() end
+			end,
+		})
+	end,
+})
+
+Window:SelectTab("Profile & Time")
+Window:Open()
+
+print("[Success] Vind UI Reborn script fully loaded.")
