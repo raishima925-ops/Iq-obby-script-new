@@ -1,0 +1,15 @@
+    local faceTo = nil
+    if st.recovering and mainAlive then
+        ...
+            if now - st.lastShot >= cfg.gun.shotCooldown then
+                local tool = findTool(cfg.gun.shotgun.pattern)
+                if tool and equipTool(tool, hum) then
+                    st.lastShot = now
+                    fireTool(cfg.gun.shotgun, tool, bossRec.pos)
+                end
+            end
+            if now - st.lastBlaster >= cfg.blaster.interval then
+                st.lastBlaster = now
+                skill(cfg.blaster.key)
+            end
+    end
